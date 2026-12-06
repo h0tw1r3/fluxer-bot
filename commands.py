@@ -103,7 +103,6 @@ async def ask(ctx):
     bot = ctx.bot
 
     thread_name = question[:97]
-
     if len(question) > 97:
         thread_name += "..."
 
@@ -117,10 +116,15 @@ async def ask(ctx):
 
         thread_id = str(thread["id"])
 
-        # Associate this thread with the original user.
-        bot.ai_threads[thread_id] = str(ctx.author["id"])
+        # Persist the thread and its owner before generating.
+        await bot.database.create_conversation(
+            thread_id=thread_id,
+            owner_id=ctx.author["id"],
+            parent_channel_id=ctx.channel_id,
+            root_message_id=ctx.message["id"],
+            model=bot.llm.model,
+        )
 
-        # Generate the initial response in the new thread.
         await bot.answer_in_thread(
             thread_id=thread_id,
             question=question,
@@ -132,26 +136,3 @@ async def ask(ctx):
         await ctx.send(
             "Sorry, I couldn't start the AI conversation."
         )
-
-
-@command(name="forget", aliases=["resetai"])
-async def forget(ctx):
-    thread_id = str(ctx.channel_id)
-
-    owner_id = ctx.bot.ai_threads.get(thread_id)
-
-    if owner_id is None:
-        await ctx.send(
-            "This command must be used inside an AI conversation thread."
-        )
-        return
-
-    if owner_id != str(ctx.author["id"]):
-        return
-
-    ctx.bot.llm.forget(thread_id)
-
-    await ctx.send(
-        "Conversation history cleared. "
-        "You can start a new conversation here."
-    )

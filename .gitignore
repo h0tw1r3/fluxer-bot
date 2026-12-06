@@ -1,0 +1,4 @@
+.env
+gateway_session.json
+__pycache__
+*.sqlite3

@@ -5,8 +5,9 @@ import signal
 import aiohttp
 
 import config
-from llm import LlamaClient
 
+from database import Database
+from llm import LlamaClient
 from discovery import InstanceDiscovery
 from rest import RESTClient
 from gateway import GatewayClient
@@ -29,6 +30,7 @@ class FluxerBot:
 
         self.log = log
 
+        self.database = Database(config.DATABASE_PATH)
         self.discovery = InstanceDiscovery(instance)
         self.rest = RESTClient(token, self.discovery)
         self.gateway = GatewayClient(self, config.SESSION_FILE)
@@ -36,6 +38,7 @@ class FluxerBot:
             base_url=config.LLAMA_URL,
             model=config.LLAMA_MODEL,
             api_key=config.LLAMA_API_KEY,
+            database=self.database,
             max_tokens=config.LLAMA_MAX_TOKENS,
             timeout=config.LLAMA_TIMEOUT,
             history_turns=config.LLAMA_HISTORY_TURNS,
@@ -44,9 +47,8 @@ class FluxerBot:
 
         self.stop_event = asyncio.Event()
 
-
     async def answer_in_thread(self, thread_id, question):
-        """Generate an AI response and edit the Thinking message."""
+        thinking = None
 
         try:
             thinking = await self.rest.send_message(
@@ -58,8 +60,6 @@ class FluxerBot:
                 conversation_id=thread_id,
                 question=question,
             )
-
-            thinking_id = thinking["id"]
 
             chunks = []
 
@@ -75,28 +75,25 @@ class FluxerBot:
             if answer:
                 chunks.append(answer)
 
-            # Replace the Thinking message.
             await self.rest.edit_message(
                 thread_id,
-                thinking_id,
+                thinking["id"],
                 chunks[0],
             )
 
-            # Send remaining response chunks.
             for chunk in chunks[1:]:
                 await self.rest.send_message(
                     thread_id,
-                    chunk
+                    chunk,
                 )
 
         except Exception:
-            log.exception(
+            self.log.exception(
                 "AI response failed in thread %s",
-                thread_id
+                thread_id,
             )
 
-            # If possible, replace the placeholder with an error.
-            if "thinking" in locals():
+            if thinking:
                 try:
                     await self.rest.edit_message(
                         thread_id,
@@ -104,7 +101,9 @@ class FluxerBot:
                         "Sorry, I couldn't generate a response."
                     )
                 except Exception:
-                    log.exception("Could not update error message")
+                    self.log.exception(
+                        "Could not update Thinking message"
+                    )
 
     async def handle_message(self, message):
         author = message.get("author", {})
@@ -116,37 +115,32 @@ class FluxerBot:
         channel_id = str(message.get("channel_id"))
         content = message.get("content", "").strip()
 
-        # Ignore messages from the bot itself.
         if author_id == str(self.gateway.bot_user_id):
             return
 
-        # ----------------------------------------------------
-        # Existing AI conversation
-        # ----------------------------------------------------
+        # Check whether this channel is a registered AI thread.
+        conversation = await self.database.get_conversation(
+            channel_id
+        )
 
-        if channel_id in self.ai_threads:
-
-            # Only the original question author can continue.
-            owner_id = self.ai_threads[channel_id]
-
-            if author_id != owner_id:
+        if conversation is not None:
+            # Only the original question author can use it.
+            if author_id != conversation["owner_id"]:
                 return
 
             if not content:
                 return
 
-            # Allow the user to clear their conversation.
             if content.lower() in ("!forget", "!resetai"):
-                self.llm.forget(channel_id)
+                await self.database.forget(channel_id)
 
                 await self.rest.send_message(
                     channel_id,
                     "Conversation history cleared. "
-                    "You can start a new conversation here."
+                    "You can continue with a fresh question."
                 )
                 return
 
-            # Send any ordinary message as a follow-up.
             await self.answer_in_thread(
                 thread_id=channel_id,
                 question=content,
@@ -154,10 +148,7 @@ class FluxerBot:
 
             return
 
-        # ----------------------------------------------------
-        # Normal prefix commands
-        # ----------------------------------------------------
-
+        # Normal prefix commands.
         if not content.startswith(config.PREFIX):
             return
 
@@ -193,6 +184,8 @@ class FluxerBot:
                 )
             except NotImplementedError:
                 pass
+
+        await self.database.open()
 
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=30)
@@ -281,6 +274,7 @@ class FluxerBot:
 
             finally:
                 self.rest.session = None
+                await self.database.close()
                 log.info("Bot stopped cleanly")
 
 

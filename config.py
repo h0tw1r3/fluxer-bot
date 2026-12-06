@@ -3,6 +3,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+DATABASE_PATH = os.getenv("DATABASE_PATH", "fluxerbot.sqlite3")
+
 TOKEN = os.getenv("FLUXER_TOKEN")
 INSTANCE = os.getenv("FLUXER_INSTANCE", "https://fluxer.app").rstrip("/")
 APPLICATION_ID = os.getenv("FLUXER_APPLICATION_ID")
