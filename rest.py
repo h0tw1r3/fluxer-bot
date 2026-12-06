@@ -1,4 +1,6 @@
+import aiohttp
 import asyncio
+import json
 import time
 
 
@@ -186,4 +188,45 @@ class RESTClient:
             json={
                 "content": content,
             },
+        )
+
+
+    async def send_image(
+        self,
+        channel_id,
+        image_bytes,
+        filename="generated.png",
+        content="Here's your generated image!",
+    ):
+        form = aiohttp.FormData()
+
+        payload = {
+            "content": content,
+            "attachments": [
+                {
+                    "id": 0,
+                    "filename": filename,
+                }
+            ],
+        }
+
+        form.add_field(
+            "payload_json",
+            json.dumps(payload),
+            content_type="application/json",
+        )
+
+        form.add_field(
+            "files[0]",
+            image_bytes,
+            filename=filename,
+            content_type="image/png",
+        )
+
+        # Send using your existing authenticated HTTP session
+        # and discovered API base URL.
+        return await self.multipart_request(
+            "POST",
+            f"/channels/{channel_id}/messages",
+            data=form,
         )
