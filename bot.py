@@ -48,19 +48,39 @@ class FluxerBot:
         self.stop_event = asyncio.Event()
 
     async def answer_in_thread(self, thread_id, question):
-        thinking = None
+        typing_task = None
+
+        async def keep_typing():
+            while True:
+                try:
+                    await self.rest.trigger_typing(thread_id)
+                except Exception:
+                    self.log.exception(
+                        "Could not trigger typing indicator"
+                    )
+
+                await asyncio.sleep(7)
 
         try:
-            thinking = await self.rest.send_message(
-                thread_id,
-                "Thinking..."
-            )
+            # Start the typing indicator immediately.
+            typing_task = asyncio.create_task(keep_typing())
 
+            # Generate the response.
             answer = await self.llm.ask(
                 conversation_id=thread_id,
                 question=question,
             )
 
+            # Stop refreshing the typing indicator.
+            typing_task.cancel()
+
+            await asyncio.gather(
+                typing_task,
+                return_exceptions=True,
+            )
+            typing_task = None
+
+            # Split long responses.
             chunks = []
 
             while len(answer) > 1800:
@@ -75,13 +95,8 @@ class FluxerBot:
             if answer:
                 chunks.append(answer)
 
-            await self.rest.edit_message(
-                thread_id,
-                thinking["id"],
-                chunks[0],
-            )
-
-            for chunk in chunks[1:]:
+            # Send the response.
+            for chunk in chunks:
                 await self.rest.send_message(
                     thread_id,
                     chunk,
@@ -93,17 +108,24 @@ class FluxerBot:
                 thread_id,
             )
 
-            if thinking:
-                try:
-                    await self.rest.edit_message(
-                        thread_id,
-                        thinking["id"],
-                        "Sorry, I couldn't generate a response."
-                    )
-                except Exception:
-                    self.log.exception(
-                        "Could not update Thinking message"
-                    )
+            try:
+                await self.rest.send_message(
+                    thread_id,
+                    "Sorry, I couldn't generate a response.",
+                )
+            except Exception:
+                self.log.exception(
+                    "Could not send AI error message"
+                )
+
+        finally:
+            if typing_task is not None:
+                typing_task.cancel()
+
+                await asyncio.gather(
+                    typing_task,
+                    return_exceptions=True,
+                )
 
     async def handle_message(self, message):
         author = message.get("author", {})

@@ -123,6 +123,15 @@ class RESTClient:
             json={"content": content}
         )
 
+
+    async def trigger_typing(self, channel_id):
+        """Show the bot's typing indicator in a channel or thread."""
+
+        return await self.request(
+            "POST",
+            f"/channels/{channel_id}/typing",
+        )
+
     async def create_thread_from_message(
         self,
         channel_id,
