@@ -90,7 +90,6 @@ async def system(ctx):
 
     await ctx.send(format_system_info(info))
 
-
 @command(name="ask", aliases=["ai", "llm"])
 async def ask(ctx):
     question = " ".join(ctx.args).strip()
@@ -101,44 +100,7 @@ async def ask(ctx):
         )
         return
 
-    bot = ctx.bot
-
-    thread_name = question[:97]
-
-    if len(question) > 97:
-        thread_name += "..."
-
-    try:
-        # Create a thread attached to the original command message.
-        thread = await bot.rest.create_thread_from_message(
-            channel_id=ctx.channel_id,
-            message_id=ctx.message["id"],
-            name=thread_name,
-            auto_archive_duration=1440,
-        )
-
-        thread_id = str(thread["id"])
-
-        # Register the conversation in SQLite.
-        await bot.database.create_conversation(
-            thread_id=thread_id,
-            owner_id=ctx.author["id"],
-            parent_channel_id=ctx.channel_id,
-            root_message_id=ctx.message["id"],
-            model=bot.llm.model,
-        )
-
-        # Pass the original message object.
-        # answer_in_thread will use its ID to exclude it
-        # from the fetched thread history.
-        await bot.answer_in_thread(
-            thread_id=thread_id,
-            message=ctx.message,
-        )
-
-    except Exception:
-        bot.log.exception("Could not start AI conversation")
-
-        await ctx.send(
-            "Sorry, I couldn't start the AI conversation."
-        )
+    await ctx.bot.start_ai_conversation(
+        message=ctx.message,
+        question=question,
+    )

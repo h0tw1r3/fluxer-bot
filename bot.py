@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import signal
 
 import aiohttp
@@ -46,7 +47,12 @@ class FluxerBot:
 
         self.stop_event = asyncio.Event()
 
-    async def answer_in_thread(self, thread_id, message):
+    async def answer_in_thread(
+        self,
+        thread_id,
+        message,
+        question=None,
+    ):
         thread_id = str(thread_id)
 
         # Get or create a lock for this conversation.
@@ -59,7 +65,10 @@ class FluxerBot:
         async with lock:
             typing_task = None
 
-            question = message.get("content", "").strip()
+            question = (
+                question or message.get("content", "")
+            ).strip()
+
             message_id = message["id"]
 
             async def keep_typing():
@@ -149,15 +158,10 @@ class FluxerBot:
     async def get_thread_history(
         self,
         thread_id,
-        current_message_id,
+        current_message_id=None,
         limit=100,
     ):
-        """
-        Retrieve conversation history from a Fluxer thread.
-
-        Excludes the message currently being processed because
-        that message is passed separately to the LLM.
-        """
+        """Build LLM history from the original question and thread."""
 
         conversation = await self.database.get_conversation(
             thread_id
@@ -171,10 +175,45 @@ class FluxerBot:
         owner_id = str(conversation["owner_id"])
         bot_id = str(self.gateway.bot_user_id)
 
+        history = []
+
+        # --------------------------------------------------
+        # Retrieve the original !ask message.
+        # It lives in the parent channel, not necessarily
+        # in the thread itself.
+        # --------------------------------------------------
+
+        root_message_id = str(conversation["root_message_id"])
+
+        if str(current_message_id) != root_message_id:
+            root_message = await self.rest.get_message(
+                conversation["parent_channel_id"],
+                root_message_id,
+            )
+
+            root_content = root_message.get("content", "").strip()
+
+            # Remove the command prefix and command name.
+            if root_content.startswith(config.PREFIX):
+                parts = root_content[len(config.PREFIX):].strip().split(
+                    maxsplit=1
+                )
+
+                root_content = parts[1].strip() if len(parts) == 2 else ""
+
+            if root_content:
+                history.append({
+                    "role": "user",
+                    "content": root_content,
+                })
+
+        # --------------------------------------------------
+        # Retrieve messages from the thread.
+        # --------------------------------------------------
+
         messages = []
         before = None
 
-        # Fetch messages, handling pagination.
         while len(messages) < limit:
             requested = min(100, limit - len(messages))
 
@@ -194,28 +233,37 @@ class FluxerBot:
 
             before = batch[-1]["id"]
 
-        # REST normally returns newest messages first.
+        # REST returns newest messages first.
         messages.reverse()
 
-        history = []
+        # --------------------------------------------------
+        # Convert Fluxer messages into LLM messages.
+        # --------------------------------------------------
 
         for message in messages:
 
             message_id = str(message.get("id"))
 
-            # Exclude the message currently being processed.
-            if message_id == str(current_message_id):
+            # Don't include the message currently being handled.
+            if (
+                current_message_id is not None
+                and message_id == str(current_message_id)
+            ):
                 continue
 
-            author = message.get("author", {})
-            author_id = str(author.get("id", ""))
+            # Avoid including the original command twice.
+            if message_id == str(conversation["root_message_id"]):
+                continue
+
+            author_id = str(
+                message.get("author", {}).get("id", "")
+            )
 
             content = message.get("content", "").strip()
 
             if not content:
                 continue
 
-            # Only include the original user and this bot.
             if author_id == owner_id:
                 role = "user"
 
@@ -223,6 +271,7 @@ class FluxerBot:
                 role = "assistant"
 
             else:
+                # Ignore other users and bots.
                 continue
 
             history.append({
@@ -232,7 +281,23 @@ class FluxerBot:
 
         return history
 
+
     async def handle_message(self, message):
+        self.log.info(
+            "Bot mention check: bot_id=%r, mentioned=%s",
+            self.gateway.bot_user_id,
+            self.is_bot_mentioned(message),
+        )
+        self.log.info(
+            "Incoming message: %r",
+            {
+                "content": message.get("content"),
+                "mentions": message.get("mentions"),
+                "mention_roles": message.get("mention_roles"),
+                "author": message.get("author"),
+            }
+        )
+
         author = message.get("author", {})
 
         if author.get("bot"):
@@ -245,35 +310,56 @@ class FluxerBot:
         if author_id == str(self.gateway.bot_user_id):
             return
 
-        # Check whether this channel is a registered AI thread.
+        mentioned = self.is_bot_mentioned(message)
+
+        # Check whether this is an existing AI conversation.
         conversation = await self.database.get_conversation(
             channel_id
         )
 
         if conversation is not None:
-            # Only the original question author can use it.
             if author_id != conversation["owner_id"]:
-                return
-
-            if not content:
                 return
 
             if content.lower() in ("!forget", "!resetai"):
                 await self.rest.send_message(
                     channel_id,
-                    "There is no stored AI history to clear. "
-                    "Start a new thread with !ask to being a fresh conversation."
+                    "Conversation reset. Start a new AI thread with !ask."
                 )
+                return
+
+            question = (
+                self.strip_bot_mention(content)
+                if mentioned
+                else content
+            )
+
+            if not question:
                 return
 
             await self.answer_in_thread(
                 thread_id=channel_id,
                 message=message,
+                question=question,
             )
 
             return
 
-        # Normal prefix commands.
+        # A mention in a normal channel starts a new conversation.
+        if mentioned:
+            question = self.strip_bot_mention(content)
+
+            if not question:
+                return
+
+            await self.start_ai_conversation(
+                message=message,
+                question=question,
+            )
+
+            return
+
+        # Existing prefix command handling.
         if not content.startswith(config.PREFIX):
             return
 
@@ -296,7 +382,70 @@ class FluxerBot:
             await callback(ctx)
 
         except Exception:
-            log.exception("Command failed: %s", name)
+            self.log.exception(
+                "Command failed: %s",
+                name,
+            )
+
+    async def start_ai_conversation(self, message, question):
+        channel_id = str(message["channel_id"])
+        author_id = str(message["author"]["id"])
+
+        thread_name = question[:97]
+
+        if len(question) > 97:
+            thread_name += "..."
+
+        try:
+            thread = await self.rest.create_thread_from_message(
+                channel_id=channel_id,
+                message_id=message["id"],
+                name=thread_name,
+                auto_archive_duration=1440,
+            )
+
+            thread_id = str(thread["id"])
+
+            await self.database.create_conversation(
+                thread_id=thread_id,
+                owner_id=author_id,
+                parent_channel_id=channel_id,
+                root_message_id=message["id"],
+                model=self.llm.model,
+            )
+
+            await self.answer_in_thread(
+                thread_id=thread_id,
+                message=message,
+                question=question,
+            )
+
+        except Exception:
+            self.log.exception(
+                "Could not start AI conversation"
+            )
+
+            await self.rest.send_message(
+                channel_id,
+                "Sorry, I couldn't start the AI conversation."
+            )
+
+    def is_bot_mentioned(self, message):
+        bot_id = str(self.gateway.bot_user_id)
+
+        return any(
+            str(mention.get("id")) == bot_id
+            for mention in message.get("mentions", [])
+        )
+
+    def strip_bot_mention(self, content):
+        bot_id = str(self.gateway.bot_user_id)
+
+        return re.sub(
+            rf"<@!?{re.escape(bot_id)}>",
+            "",
+            content,
+        ).strip()
 
     async def start(self):
         loop = asyncio.get_running_loop()

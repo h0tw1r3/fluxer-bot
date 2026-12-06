@@ -151,6 +151,14 @@ class RESTClient:
             params=params,
         )
 
+    async def get_message(self, channel_id, message_id):
+        """Retrieve an individual message."""
+
+        return await self.request(
+            "GET",
+            f"/channels/{channel_id}/messages/{message_id}",
+        )
+
     async def create_thread_from_message(
         self,
         channel_id,
