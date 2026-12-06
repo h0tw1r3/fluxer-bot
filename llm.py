@@ -28,7 +28,6 @@ class LlamaClient:
 
         self.session = None
         self.semaphore = asyncio.Semaphore(concurrency)
-        self.locks = defaultdict(asyncio.Lock)
 
     def get_headers(self):
         headers = {"Content-Type": "application/json"}
@@ -42,51 +41,49 @@ class LlamaClient:
     async def ask(self, conversation_id, question, history):
         conversation_id = str(conversation_id)
 
-        async with self.locks[conversation_id]:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a helpful assistant operating "
+                    "inside a Fluxer chat server. Be accurate, "
+                    "concise, and conversational."
+                ),
+            },
+            *history,
+            {
+                "role": "user",
+                "content": question,
+            },
+        ]
 
-            messages = [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a helpful assistant operating "
-                        "inside a Fluxer chat server. Be accurate, "
-                        "concise, and conversational."
-                    ),
-                },
-                *history,
-                {
-                    "role": "user",
-                    "content": question,
-                },
-            ]
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self.max_tokens,
+            "temperature": 0.7,
+            "stream": False,
+        }
 
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": self.max_tokens,
-                "temperature": 0.7,
-                "stream": False,
-            }
+        async with self.semaphore:
+            async with self.session.post(
+                f"{self.base_url}/chat/completions",
+                json=payload,
+                headers=self.get_headers(),
+                timeout=self.timeout,
+            ) as response:
 
-            async with self.semaphore:
-                async with self.session.post(
-                    f"{self.base_url}/chat/completions",
-                    json=payload,
-                    headers=self.get_headers(),
-                    timeout=self.timeout,
-                ) as response:
+                response.raise_for_status()
+                data = await response.json()
 
-                    response.raise_for_status()
-                    data = await response.json()
+        try:
+            answer = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(
+                "Unexpected response from llama.cpp"
+            ) from exc
 
-            try:
-                answer = data["choices"][0]["message"]["content"]
-            except (KeyError, IndexError, TypeError) as exc:
-                raise RuntimeError(
-                    "Unexpected response from llama.cpp"
-                ) from exc
+        if not isinstance(answer, str) or not answer.strip():
+            raise RuntimeError("Empty response from model")
 
-            if not isinstance(answer, str) or not answer.strip():
-                raise RuntimeError("Empty response from model")
-
-            return answer.strip()
+        return answer.strip()

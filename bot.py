@@ -29,6 +29,7 @@ class FluxerBot:
         self.instance = instance
 
         self.log = log
+        self.conversation_locks = {}
 
         self.database = Database(config.DATABASE_PATH)
         self.discovery = InstanceDiscovery(instance)
@@ -45,87 +46,105 @@ class FluxerBot:
 
         self.stop_event = asyncio.Event()
 
-
     async def answer_in_thread(self, thread_id, message):
-        typing_task = None
+        thread_id = str(thread_id)
 
-        question = message.get("content", "").strip()
-        message_id = message["id"]
+        # Get or create a lock for this conversation.
+        lock = self.conversation_locks.setdefault(
+            thread_id,
+            asyncio.Lock(),
+        )
 
-        async def keep_typing():
-            while True:
-                try:
-                    await self.rest.trigger_typing(thread_id)
-                except Exception:
-                    self.log.exception(
-                        "Could not trigger typing indicator"
-                    )
-
-                await asyncio.sleep(7)
-
-        try:
-            typing_task = asyncio.create_task(keep_typing())
-
-            # Retrieve previous messages from Fluxer.
-            history = await self.get_thread_history(
-                thread_id=thread_id,
-                current_message_id=message_id,
-            )
-
-            # Ask llama.cpp using the previous conversation.
-            answer = await self.llm.ask(
-                conversation_id=thread_id,
-                question=question,
-                history=history,
-            )
-
-            typing_task.cancel()
-            await asyncio.gather(
-                typing_task,
-                return_exceptions=True,
-            )
+        # Only one request can process this conversation at a time.
+        async with lock:
             typing_task = None
 
-            # Split long answers.
-            chunks = []
+            question = message.get("content", "").strip()
+            message_id = message["id"]
 
-            while len(answer) > 1800:
-                split_at = answer.rfind("\n", 0, 1800)
+            async def keep_typing():
+                while True:
+                    try:
+                        await self.rest.trigger_typing(thread_id)
+                    except Exception:
+                        self.log.exception(
+                            "Could not trigger typing indicator"
+                        )
 
-                if split_at < 900:
-                    split_at = 1800
+                    await asyncio.sleep(7)
 
-                chunks.append(answer[:split_at])
-                answer = answer[split_at:].lstrip()
+            try:
+                typing_task = asyncio.create_task(keep_typing())
 
-            if answer:
-                chunks.append(answer)
-
-            for chunk in chunks:
-                await self.rest.send_message(
-                    thread_id,
-                    chunk,
+                # Fetch history only after acquiring the lock.
+                history = await self.get_thread_history(
+                    thread_id=thread_id,
+                    current_message_id=message_id,
                 )
 
-        except Exception:
-            self.log.exception(
-                "AI response failed in thread %s",
-                thread_id,
-            )
+                answer = await self.llm.ask(
+                    conversation_id=thread_id,
+                    question=question,
+                    history=history,
+                )
 
-            await self.rest.send_message(
-                thread_id,
-                "Sorry, I couldn't generate a response.",
-            )
-
-        finally:
-            if typing_task is not None:
+                # Stop the typing indicator.
                 typing_task.cancel()
 
                 await asyncio.gather(
                     typing_task,
                     return_exceptions=True,
                 )
+
+                typing_task = None
+
+                # Split long answers.
+                chunks = []
+
+                while len(answer) > 1800:
+                    split_at = answer.rfind("\n", 0, 1800)
+
+                    if split_at < 900:
+                        split_at = 1800
+
+                    chunks.append(answer[:split_at])
+                    answer = answer[split_at:].lstrip()
+
+                if answer:
+                    chunks.append(answer)
+
+                for chunk in chunks:
+                    await self.rest.send_message(
+                        thread_id,
+                        chunk,
+                    )
+
+                await self.database.update_activity(thread_id)
+
+            except Exception:
+                self.log.exception(
+                    "AI response failed in thread %s",
+                    thread_id,
+                )
+
+                try:
+                    await self.rest.send_message(
+                        thread_id,
+                        "Sorry, I couldn't generate a response.",
+                    )
+                except Exception:
+                    self.log.exception(
+                        "Could not send AI error message"
+                    )
+
+            finally:
+                if typing_task is not None:
+                    typing_task.cancel()
+
+                    await asyncio.gather(
+                        typing_task,
+                        return_exceptions=True,
+                    )
 
     async def get_thread_history(
         self,
