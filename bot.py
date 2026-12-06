@@ -268,9 +268,23 @@ class FluxerBot:
                             return_exceptions=True
                         )
 
-                        await gateway_task
+                        try:
+                            await gateway_task
+                            failures = 0
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            from websockets.exceptions import ConnectionClosed
 
-                        failures = 0
+                            if isinstance(exc, ConnectionClosed):
+                                log.info(
+                                    "Gateway connection closed: %s",
+                                    exc,
+                                )
+                                failures = 0
+                            else:
+                                failures += 1
+                                log.exception("Gateway connection failed")
 
                     except asyncio.CancelledError:
                         raise

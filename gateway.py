@@ -6,10 +6,10 @@ import websockets
 
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from websockets.exceptions import ConnectionClosed
 
 
 log = logging.getLogger("fluxer.gateway")
-
 
 class GatewayClient:
 
@@ -30,6 +30,16 @@ class GatewayClient:
         self.bot_user_id = None
 
         self.load_session()
+
+    @property
+    def close_code(self):
+        if self.ws is None:
+            return None
+
+        if self.ws.close_code is not None:
+            return self.ws.close_code
+
+        return none
 
     def load_session(self):
         if not self.session_file.exists():
@@ -103,7 +113,9 @@ class GatewayClient:
             await asyncio.sleep(interval)
 
             if not self.heartbeat_ack.is_set():
-                log.warning("Heartbeat ACK timeout")
+                log.warning(
+                    "Gateway heartbeat was not acknoledged; reconnecting"
+                )
                 await self.ws.close(
                     code=4000,
                     reason="Heartbeat timeout"
@@ -214,6 +226,13 @@ class GatewayClient:
 
                         await self.ws.close(code=4000)
                         break
+
+            except ConnectionClosed as exc:
+                log.info(
+                    "Gateway disconnected: code=%s reason=%s",
+                    exc.code,
+                    exc.reason or "No reason provided",
+                )
 
             finally:
                 if self.heartbeat_task:
