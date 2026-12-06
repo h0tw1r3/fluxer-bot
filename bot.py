@@ -38,17 +38,19 @@ class FluxerBot:
             base_url=config.LLAMA_URL,
             model=config.LLAMA_MODEL,
             api_key=config.LLAMA_API_KEY,
-            database=self.database,
             max_tokens=config.LLAMA_MAX_TOKENS,
             timeout=config.LLAMA_TIMEOUT,
             history_turns=config.LLAMA_HISTORY_TURNS,
         )
-        self.ai_threads = {}
 
         self.stop_event = asyncio.Event()
 
-    async def answer_in_thread(self, thread_id, question):
+
+    async def answer_in_thread(self, thread_id, message):
         typing_task = None
+
+        question = message.get("content", "").strip()
+        message_id = message["id"]
 
         async def keep_typing():
             while True:
@@ -62,25 +64,29 @@ class FluxerBot:
                 await asyncio.sleep(7)
 
         try:
-            # Start the typing indicator immediately.
             typing_task = asyncio.create_task(keep_typing())
 
-            # Generate the response.
+            # Retrieve previous messages from Fluxer.
+            history = await self.get_thread_history(
+                thread_id=thread_id,
+                current_message_id=message_id,
+            )
+
+            # Ask llama.cpp using the previous conversation.
             answer = await self.llm.ask(
                 conversation_id=thread_id,
                 question=question,
+                history=history,
             )
 
-            # Stop refreshing the typing indicator.
             typing_task.cancel()
-
             await asyncio.gather(
                 typing_task,
                 return_exceptions=True,
             )
             typing_task = None
 
-            # Split long responses.
+            # Split long answers.
             chunks = []
 
             while len(answer) > 1800:
@@ -95,7 +101,6 @@ class FluxerBot:
             if answer:
                 chunks.append(answer)
 
-            # Send the response.
             for chunk in chunks:
                 await self.rest.send_message(
                     thread_id,
@@ -108,15 +113,10 @@ class FluxerBot:
                 thread_id,
             )
 
-            try:
-                await self.rest.send_message(
-                    thread_id,
-                    "Sorry, I couldn't generate a response.",
-                )
-            except Exception:
-                self.log.exception(
-                    "Could not send AI error message"
-                )
+            await self.rest.send_message(
+                thread_id,
+                "Sorry, I couldn't generate a response.",
+            )
 
         finally:
             if typing_task is not None:
@@ -126,6 +126,92 @@ class FluxerBot:
                     typing_task,
                     return_exceptions=True,
                 )
+
+    async def get_thread_history(
+        self,
+        thread_id,
+        current_message_id,
+        limit=100,
+    ):
+        """
+        Retrieve conversation history from a Fluxer thread.
+
+        Excludes the message currently being processed because
+        that message is passed separately to the LLM.
+        """
+
+        conversation = await self.database.get_conversation(
+            thread_id
+        )
+
+        if conversation is None:
+            raise ValueError(
+                f"Unknown AI conversation: {thread_id}"
+            )
+
+        owner_id = str(conversation["owner_id"])
+        bot_id = str(self.gateway.bot_user_id)
+
+        messages = []
+        before = None
+
+        # Fetch messages, handling pagination.
+        while len(messages) < limit:
+            requested = min(100, limit - len(messages))
+
+            batch = await self.rest.get_channel_messages(
+                thread_id,
+                limit=requested,
+                before=before,
+            )
+
+            if not batch:
+                break
+
+            messages.extend(batch)
+
+            if len(batch) < requested:
+                break
+
+            before = batch[-1]["id"]
+
+        # REST normally returns newest messages first.
+        messages.reverse()
+
+        history = []
+
+        for message in messages:
+
+            message_id = str(message.get("id"))
+
+            # Exclude the message currently being processed.
+            if message_id == str(current_message_id):
+                continue
+
+            author = message.get("author", {})
+            author_id = str(author.get("id", ""))
+
+            content = message.get("content", "").strip()
+
+            if not content:
+                continue
+
+            # Only include the original user and this bot.
+            if author_id == owner_id:
+                role = "user"
+
+            elif author_id == bot_id:
+                role = "assistant"
+
+            else:
+                continue
+
+            history.append({
+                "role": role,
+                "content": content,
+            })
+
+        return history
 
     async def handle_message(self, message):
         author = message.get("author", {})
@@ -154,18 +240,16 @@ class FluxerBot:
                 return
 
             if content.lower() in ("!forget", "!resetai"):
-                await self.database.forget(channel_id)
-
                 await self.rest.send_message(
                     channel_id,
-                    "Conversation history cleared. "
-                    "You can continue with a fresh question."
+                    "There is no stored AI history to clear. "
+                    "Start a new thread with !ask to being a fresh conversation."
                 )
                 return
 
             await self.answer_in_thread(
                 thread_id=channel_id,
-                question=content,
+                message=message,
             )
 
             return

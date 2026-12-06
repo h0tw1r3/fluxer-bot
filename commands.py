@@ -90,6 +90,7 @@ async def system(ctx):
 
     await ctx.send(format_system_info(info))
 
+
 @command(name="ask", aliases=["ai", "llm"])
 async def ask(ctx):
     question = " ".join(ctx.args).strip()
@@ -103,10 +104,12 @@ async def ask(ctx):
     bot = ctx.bot
 
     thread_name = question[:97]
+
     if len(question) > 97:
         thread_name += "..."
 
     try:
+        # Create a thread attached to the original command message.
         thread = await bot.rest.create_thread_from_message(
             channel_id=ctx.channel_id,
             message_id=ctx.message["id"],
@@ -116,7 +119,7 @@ async def ask(ctx):
 
         thread_id = str(thread["id"])
 
-        # Persist the thread and its owner before generating.
+        # Register the conversation in SQLite.
         await bot.database.create_conversation(
             thread_id=thread_id,
             owner_id=ctx.author["id"],
@@ -125,9 +128,12 @@ async def ask(ctx):
             model=bot.llm.model,
         )
 
+        # Pass the original message object.
+        # answer_in_thread will use its ID to exclude it
+        # from the fetched thread history.
         await bot.answer_in_thread(
             thread_id=thread_id,
-            question=question,
+            message=ctx.message,
         )
 
     except Exception:

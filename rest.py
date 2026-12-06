@@ -132,6 +132,25 @@ class RESTClient:
             f"/channels/{channel_id}/typing",
         )
 
+    async def get_channel_messages(
+        self,
+        channel_id,
+        limit=100,
+        before=None,
+    ):
+        """Retrieve messages from a channel or thread."""
+
+        params = {"limit": min(limit, 100)}
+
+        if before:
+            params["before"] = before
+
+        return await self.request(
+            "GET",
+            f"/channels/{channel_id}/messages",
+            params=params,
+        )
+
     async def create_thread_from_message(
         self,
         channel_id,

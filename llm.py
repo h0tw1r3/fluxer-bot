@@ -13,7 +13,6 @@ class LlamaClient:
         self,
         base_url,
         model,
-        database,
         api_key=None,
         max_tokens=1024,
         timeout=180,
@@ -22,7 +21,6 @@ class LlamaClient:
     ):
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.database = database
         self.api_key = api_key
         self.max_tokens = max_tokens
         self.timeout = timeout
@@ -40,18 +38,11 @@ class LlamaClient:
 
         return headers
 
-    async def ask(self, conversation_id, question):
+
+    async def ask(self, conversation_id, question, history):
         conversation_id = str(conversation_id)
 
-        # Only one generation at a time per conversation.
         async with self.locks[conversation_id]:
-
-            history = await self.database.get_history(
-                conversation_id
-            )
-
-            # Only send the configured number of recent turns.
-            history = history[-(self.history_turns * 2):]
 
             messages = [
                 {
@@ -96,17 +87,6 @@ class LlamaClient:
                 ) from exc
 
             if not isinstance(answer, str) or not answer.strip():
-                raise RuntimeError(
-                    "The model returned an empty response"
-                )
+                raise RuntimeError("Empty response from model")
 
-            answer = answer.strip()
-
-            # Only persist completed exchanges.
-            await self.database.add_turn(
-                conversation_id,
-                question,
-                answer,
-            )
-
-            return answer
+            return answer.strip()

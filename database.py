@@ -10,14 +10,13 @@ class Database:
 
     async def open(self):
         self.db = await aiosqlite.connect(self.path)
-
         self.db.row_factory = aiosqlite.Row
 
         await self.db.execute("PRAGMA journal_mode=WAL")
         await self.db.execute("PRAGMA foreign_keys=ON")
         await self.db.execute("PRAGMA busy_timeout=5000")
 
-        await self.db.executescript("""
+        await self.db.execute("""
             CREATE TABLE IF NOT EXISTS conversations (
                 thread_id TEXT PRIMARY KEY,
                 owner_id TEXT NOT NULL,
@@ -26,22 +25,7 @@ class Database:
                 model TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                thread_id TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
-                content TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-
-                FOREIGN KEY(thread_id)
-                    REFERENCES conversations(thread_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_messages_thread
-            ON messages(thread_id, id);
+            )
         """)
 
         await self.db.commit()
@@ -99,69 +83,7 @@ class Database:
 
         return await cursor.fetchone()
 
-    async def get_history(self, thread_id):
-        cursor = await self.db.execute(
-            """
-            SELECT role, content
-            FROM messages
-            WHERE thread_id = ?
-            ORDER BY id ASC
-            """,
-            (str(thread_id),),
-        )
-
-        rows = await cursor.fetchall()
-
-        return [
-            {
-                "role": row["role"],
-                "content": row["content"],
-            }
-            for row in rows
-        ]
-
-    async def add_turn(self, thread_id, question, answer):
-        now = int(time.time())
-
-        await self.db.execute("BEGIN")
-
-        try:
-            await self.db.executemany(
-                """
-                INSERT INTO messages (
-                    thread_id, role, content, created_at
-                )
-                VALUES (?, ?, ?, ?)
-                """,
-                [
-                    (str(thread_id), "user", question, now),
-                    (str(thread_id), "assistant", answer, now),
-                ],
-            )
-
-            await self.db.execute(
-                """
-                UPDATE conversations
-                SET updated_at = ?
-                WHERE thread_id = ?
-                """,
-                (now, str(thread_id)),
-            )
-
-            await self.db.commit()
-
-        except Exception:
-            await self.db.rollback()
-            raise
-
-    async def forget(self, thread_id):
-        """Clear messages but retain thread ownership."""
-
-        await self.db.execute(
-            "DELETE FROM messages WHERE thread_id = ?",
-            (str(thread_id),),
-        )
-
+    async def update_activity(self, thread_id):
         await self.db.execute(
             """
             UPDATE conversations
@@ -180,3 +102,25 @@ class Database:
         )
 
         await self.db.commit()
+
+    async def list_conversations(self, owner_id=None):
+        if owner_id is not None:
+            cursor = await self.db.execute(
+                """
+                SELECT *
+                FROM conversations
+                WHERE owner_id = ?
+                ORDER BY updated_at DESC
+                """,
+                (str(owner_id),),
+            )
+        else:
+            cursor = await self.db.execute(
+                """
+                SELECT *
+                FROM conversations
+                ORDER BY updated_at DESC
+                """
+            )
+
+        return await cursor.fetchall()
