@@ -283,21 +283,6 @@ class FluxerBot:
 
 
     async def handle_message(self, message):
-        self.log.info(
-            "Bot mention check: bot_id=%r, mentioned=%s",
-            self.gateway.bot_user_id,
-            self.is_bot_mentioned(message),
-        )
-        self.log.info(
-            "Incoming message: %r",
-            {
-                "content": message.get("content"),
-                "mentions": message.get("mentions"),
-                "mention_roles": message.get("mention_roles"),
-                "author": message.get("author"),
-            }
-        )
-
         author = message.get("author", {})
 
         if author.get("bot"):
