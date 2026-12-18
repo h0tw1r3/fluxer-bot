@@ -1,7 +1,7 @@
 [project]
 name = "fluxer-bot"
 version = "0.1.0"
-description = "A bot application"
+description = "A fluxer llm bot"
 requires-python = ">=3.10"
 dependencies = [
     "aiohttp>=3.10",
@@ -13,5 +13,24 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.0.0",
+    "pytest-asyncio>=0.23.0",
     "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+minversion = "6.0"
+pythonpath = "."
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "fixture-scope"
+testpaths = [
+    "tests"
+]
+addopts = [
+    "-v",
+    "--no-header",
+    "--tb=short",
+    "--cov=.",
+    "--cov-report=term-missing"
 ]
