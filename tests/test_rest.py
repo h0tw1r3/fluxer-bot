@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from rest import RESTClient
+from fluxer_bot.services.rest import RESTClient
 
 
 @pytest.fixture

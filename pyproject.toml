@@ -19,6 +19,17 @@ dev = [
     "ruff>=0.17.8",
 ]
 
+[project.scripts]
+fluxer-bot = "fluxer_bot.__main__:run"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = "src"
+module-name = "fluxer_bot"
+
 [tool.pytest.ini_options]
 minversion = "6.0"
 pythonpath = "."

@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from bot import FluxerBot
+from fluxer_bot.bot import FluxerBot
 
 
 @pytest.fixture

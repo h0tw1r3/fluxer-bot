@@ -1,7 +1,7 @@
 import asyncio
 import random
 
-from system_info import format_system_info, get_system_info
+from .utils.system_info import format_system_info, get_system_info
 
 hello_messages = [
     "Hello {name}!",
@@ -28,7 +28,6 @@ def command(name=None, aliases=None):
 
     return decorator
 
-
 class Context:
 
     def __init__(self, bot, message, args):
@@ -40,7 +39,7 @@ class Context:
         self.author = message.get("author", {})
 
     async def send(self, content):
-        from rest import MissingPermissions, UnknownChannel
+        from .services.rest import MissingPermissions, UnknownChannel
 
         try:
             return await self.bot.rest.send_message(
@@ -64,7 +63,6 @@ class Context:
 async def ping(ctx):
     await ctx.send("Pong!")
 
-
 @command()
 async def hello(ctx):
     message = random.choice(hello_messages)
@@ -72,7 +70,6 @@ async def hello(ctx):
     await ctx.send(
         message.format(name=ctx.author.get('username', 'there'))
     )
-
 
 @command(name="help", aliases=["commands"])
 async def help_command(ctx):

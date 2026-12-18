@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from llm import LlamaClient
+from fluxer_bot.services.llm import LlamaClient
 
 
 @pytest.mark.asyncio
@@ -56,7 +56,7 @@ async def test_llama_client_ask_error():
     client.session = MagicMock()
     client.session.post.return_value = mock_resp
 
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         await client.ask(
             conversation_id="test_id",
             question="Hello",

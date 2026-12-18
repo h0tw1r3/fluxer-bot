@@ -5,13 +5,13 @@ import signal
 
 import aiohttp
 
-import config
-from commands import COMMANDS, Context
-from database import Database
-from discovery import InstanceDiscovery
-from gateway import GatewayClient
-from llm import LlamaClient
-from rest import RESTClient
+from . import config
+from .commands import COMMANDS, Context
+from .services.database import Database
+from .services.discovery import InstanceDiscovery
+from .services.gateway import GatewayClient
+from .services.llm import LlamaClient
+from .services.rest import RESTClient
 
 logging.basicConfig(
     level=logging.INFO,
@@ -278,7 +278,6 @@ class FluxerBot:
             })
 
         return history
-
 
     async def handle_message(self, message):
         author = message.get("author", {})
@@ -548,14 +547,12 @@ class FluxerBot:
                 await self.database.close()
                 log.info("Bot stopped cleanly")
 
-
 async def main():
     if not config.TOKEN:
         raise RuntimeError("FLUXER_TOKEN is missing")
 
     bot = FluxerBot(config.TOKEN, config.INSTANCE)
     await bot.start()
-
 
 if __name__ == "__main__":
     try:
