@@ -1,5 +1,6 @@
-import aiosqlite
 import time
+
+import aiosqlite
 
 
 class Database:

@@ -1,18 +1,17 @@
 from urllib.parse import urlsplit
 
+REQUIRED_ENDPOINTS = {
+    "api_public": {"https"},
+    "gateway": {"wss", "ws"},
+}
+
+OPTIONAL_ENDPOINTS = {
+    "media": {"https", "http"},
+    "static_cdn": {"https", "http"},
+    "upload_relay": {"https", "http"},
+}
 
 class InstanceDiscovery:
-
-    REQUIRED_ENDPOINTS = {
-        "api_public": {"https"},
-        "gateway": {"wss", "ws"},
-    }
-
-    OPTIONAL_ENDPOINTS = {
-        "media": {"https", "http"},
-        "static_cdn": {"https", "http"},
-        "upload_relay": {"https", "http"},
-    }
 
     def __init__(self, instance):
         self.instance = instance
@@ -23,7 +22,7 @@ class InstanceDiscovery:
     @staticmethod
     def validate_url(name, value, schemes):
         if not isinstance(value, str):
-            raise ValueError(f"Invalid endpoint: {name}")
+            raise TypeError(f"Invalid endpoint: {name}")
 
         parts = urlsplit(value)
 
@@ -34,7 +33,7 @@ class InstanceDiscovery:
             or parts.password
             or parts.fragment
         ):
-            raise ValueError(f"Invalid URL for {name}: {value}")
+            raise TypeError(f"Invalid URL for {name}: {value}")
 
         return value.rstrip("/")
 
@@ -46,23 +45,23 @@ class InstanceDiscovery:
             data = await response.json()
 
         if not isinstance(data, dict):
-            raise ValueError("Invalid discovery document")
+            raise TypeError("Invalid discovery document")
 
         endpoints = data.get("endpoints")
 
         if not isinstance(endpoints, dict):
-            raise ValueError("Missing endpoints object")
+            raise TypeError("Missing endpoints object")
 
         validated = {}
 
-        for name, schemes in self.REQUIRED_ENDPOINTS.items():
+        for name, schemes in REQUIRED_ENDPOINTS.items():
             validated[name] = self.validate_url(
                 name,
                 endpoints.get(name),
                 schemes
             )
 
-        for name, schemes in self.OPTIONAL_ENDPOINTS.items():
+        for name, schemes in OPTIONAL_ENDPOINTS.items():
             value = endpoints.get(name)
 
             if value is not None:

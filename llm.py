@@ -1,9 +1,6 @@
 import asyncio
 import logging
 
-from collections import defaultdict
-
-
 log = logging.getLogger("fluxer.llm")
 
 
@@ -65,16 +62,15 @@ class LlamaClient:
             "stream": False,
         }
 
-        async with self.semaphore:
-            async with self.session.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                headers=self.get_headers(),
-                timeout=self.timeout,
-            ) as response:
+        async with self.semaphore, self.session.post(
+            f"{self.base_url}/chat/completions",
+            json=payload,
+            headers=self.get_headers(),
+            timeout=self.timeout,
+        ) as response:
 
-                response.raise_for_status()
-                data = await response.json()
+            response.raise_for_status()
+            data = await response.json()
 
         try:
             answer = data["choices"][0]["message"]["content"]

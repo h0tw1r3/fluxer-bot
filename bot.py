@@ -6,14 +6,12 @@ import signal
 import aiohttp
 
 import config
-
-from database import Database
-from llm import LlamaClient
-from discovery import InstanceDiscovery
-from rest import RESTClient
-from gateway import GatewayClient
 from commands import COMMANDS, Context
-
+from database import Database
+from discovery import InstanceDiscovery
+from gateway import GatewayClient
+from llm import LlamaClient
+from rest import RESTClient
 
 logging.basicConfig(
     level=logging.INFO,
@@ -483,7 +481,7 @@ class FluxerBot:
                             self.stop_event.wait()
                         )
 
-                        done, pending = await asyncio.wait(
+                        done, _pending = await asyncio.wait(
                             [gateway_task, stop_task],
                             return_when=asyncio.FIRST_COMPLETED
                         )

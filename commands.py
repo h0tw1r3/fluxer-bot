@@ -1,7 +1,7 @@
 import asyncio
 import random
-from system_info import get_system_info, format_system_info
 
+from system_info import format_system_info, get_system_info
 
 hello_messages = [
     "Hello {name}!",
@@ -68,7 +68,6 @@ async def ping(ctx):
 @command()
 async def hello(ctx):
     message = random.choice(hello_messages)
-    name = ctx.author.get('username', 'there')
 
     await ctx.send(
         message.format(name=ctx.author.get('username', 'there'))

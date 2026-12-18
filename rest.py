@@ -1,7 +1,8 @@
-import aiohttp
 import asyncio
 import json
 import time
+
+import aiohttp
 
 
 class FluxerError(Exception):
@@ -59,7 +60,7 @@ class RESTClient:
                 if response.status == 429:
                     try:
                         body = await response.json()
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         body = {}
 
                     retry_after = body.get("retry_after")
@@ -90,7 +91,7 @@ class RESTClient:
 
                 try:
                     body = await response.json()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     body = None
 
                 if response.status >= 400:

@@ -10,3 +10,8 @@ dependencies = [
     "psutil>=7",
     "aiosqlite>=0.20",
 ]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.8",
+]

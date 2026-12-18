@@ -1,7 +1,7 @@
 import os
-import time
 import platform
 import socket
+import time
 
 import psutil
 

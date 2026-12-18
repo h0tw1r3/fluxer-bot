@@ -1,13 +1,11 @@
 import asyncio
 import json
 import logging
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import websockets
-
-from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from websockets.exceptions import ConnectionClosed
-
 
 log = logging.getLogger("fluxer.gateway")
 
@@ -39,7 +37,7 @@ class GatewayClient:
         if self.ws.close_code is not None:
             return self.ws.close_code
 
-        return none
+        return None
 
     def load_session(self):
         if not self.session_file.exists():
