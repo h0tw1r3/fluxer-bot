@@ -1,8 +1,9 @@
-import unittest
-import asyncio
-import pytest
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
 from llm import LlamaClient
+
 
 @pytest.mark.asyncio
 async def test_llama_client_ask_success():

@@ -1,8 +1,9 @@
-import unittest
-import asyncio
-import pytest
 from unittest.mock import AsyncMock, MagicMock
-from rest import RESTClient, FluxerHTTPError
+
+import pytest
+
+from rest import RESTClient
+
 
 @pytest.fixture
 def mock_discovery():

@@ -1,8 +1,9 @@
-import unittest
-import asyncio
+from unittest.mock import AsyncMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock
+
 from bot import FluxerBot
+
 
 @pytest.fixture
 async def bot_instance():
